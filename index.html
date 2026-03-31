@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>공포의 저택 탈출</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #000;
+            color: #eee;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Pretendard', sans-serif;
+        }
+        #gameCanvas {
+            display: block;
+        }
+        .ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #screens > div {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.95);
+        }
+        .blood-text {
+            color: #ff0000;
+            text-shadow: 0 0 15px #600;
+            font-family: serif;
+        }
+        .hidden { display: none !important; }
+        #jumpscare {
+            background: #000;
+            z-index: 200;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui-panel">
+        <div class="text-2xl font-bold text-red-500">BATTERY: <span id="batteryVal">100</span>%</div>
+        <div class="text-lg text-yellow-400">KEYS: <span id="keysVal">0</span> / 3</div>
+    </div>
+
+    <div id="screens">
+        <!-- Start Screen -->
+        <div id="startScreen">
+            <h1 class="text-6xl font-bold blood-text mb-6 text-center">HORROR MANSION</h1>
+            <p class="text-xl mb-8 text-gray-400 text-center">Find 3 hidden keys and escape.<br>Don't let the battery run out.</p>
+            <button onclick="initGame()" class="px-10 py-4 bg-red-900 hover:bg-red-700 text-white font-bold rounded-full transition-all border-2 border-red-500">ENTER THE MANSION</button>
+            <p class="mt-10 text-gray-600 text-sm italic">Move: WASD/Arrows | Aim: Mouse</p>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="gameOverScreen" class="hidden">
+            <h1 class="text-7xl font-bold blood-text mb-8">CAUGHT...</h1>
+            <button onclick="location.reload()" class="px-10 py-4 bg-white text-black font-bold rounded-full hover:bg-gray-300">TRY AGAIN</button>
+        </div>
+
+        <!-- Win Screen -->
+        <div id="winScreen" class="hidden">
+            <h1 class="text-7xl font-bold text-green-500 mb-8">ESCAPED!</h1>
+            <p class="text-xl mb-8">You survived the nightmare.</p>
+            <button onclick="location.reload()" class="px-10 py-4 bg-green-700 text-white font-bold rounded-full">MAIN MENU</button>
+        </div>
+
+        <!-- Jumpscare -->
+        <div id="jumpscare" class="hidden">
+            <div class="text-[200px] animate-ping">💀</div>
+            <div class="absolute inset-0 bg-red-900/20 mix-blend-overlay"></div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        let gameActive = false;
+        let battery = 100;
+        let keysFound = 0;
+        let mouseX = 0;
+        let mouseY = 0;
+
+        const player = { x: 0, y: 0, size: 25, speed: 4 };
+        const walls = [];
+        const items = [];
+        const ghosts = [];
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if(!gameActive) {
+                player.x = canvas.width / 2;
+                player.y = canvas.height / 2;
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function initGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            gameActive = true;
+            battery = 100;
+            keysFound = 0;
+            
+            // Map Walls
+            walls.push({x: 100, y: 100, w: 20, h: 400});
+            walls.push({x: 300, y: canvas.height - 300, w: 500, h: 20});
+            walls.push({x: canvas.width - 200, y: 100, w: 20, h: 600});
+            walls.push({x: 400, y: 200, w: 300, h: 20});
+
+            // Random Keys
+            for(let i=0; i<3; i++) {
+                items.push({
+                    x: Math.random() * (canvas.width - 100) + 50,
+                    y: Math.random() * (canvas.height - 100) + 50,
+                    type: 'key'
+                });
+            }
+
+            // Ghosts
+            for(let i=0; i<5; i++) {
+                ghosts.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    speed: 1 + Math.random() * 1.5,
+                    angle: Math.random() * Math.PI * 2
+                });
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        const keysPressed = {};
+        window.onkeydown = (e) => keysPressed[e.key.toLowerCase()] = true;
+        window.onkeyup = (e) => keysPressed[e.key.toLowerCase()] = false;
+        window.onmousemove = (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        };
+
+        function checkCollision(nx, ny) {
+            // Screen boundaries
+            if(nx < 20 || nx > canvas.width - 20 || ny < 20 || ny > canvas.height - 20) return true;
+            
+            // Wall collisions
+            for(let w of walls) {
+                if(nx + 10 > w.x && nx - 10 < w.x + w.w && ny + 10 > w.y && ny - 10 < w.y + w.h) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function gameLoop() {
+            if(!gameActive) return;
+
+            // 1. Movement
+            let dx = 0, dy = 0;
+            if(keysPressed['w'] || keysPressed['arrowup']) dy -= player.speed;
+            if(keysPressed['s'] || keysPressed['arrowdown']) dy += player.speed;
+            if(keysPressed['a'] || keysPressed['arrowleft']) dx -= player.speed;
+            if(keysPressed['d'] || keysPressed['arrowright']) dx += player.speed;
+
+            if(!checkCollision(player.x + dx, player.y)) player.x += dx;
+            if(!checkCollision(player.x, player.y + dy)) player.y += dy;
+
+            // 2. Battery
+            battery -= 0.02;
+            document.getElementById('batteryVal').innerText = Math.max(0, Math.floor(battery));
+            if(battery <= 0) endGame(false);
+
+            // 3. Items
+            for(let i = items.length - 1; i >= 0; i--) {
+                const dist = Math.hypot(player.x - items[i].x, player.y - items[i].y);
+                if(dist < 30) {
+                    items.splice(i, 1);
+                    keysFound++;
+                    document.getElementById('keysVal').innerText = keysFound;
+                    if(keysFound >= 3) endGame(true);
+                }
+            }
+
+            // 4. Ghosts
+            const flashlightAngle = Math.atan2(mouseY - player.y, mouseX - player.x);
+            
+            ghosts.forEach(g => {
+                // Move towards player slowly
+                const angleToPlayer = Math.atan2(player.y - g.y, player.x - g.x);
+                g.x += Math.cos(angleToPlayer) * g.speed;
+                g.y += Math.sin(angleToPlayer) * g.speed;
+
+                // Check Flashlight hit
+                const angleToGhost = Math.atan2(g.y - player.y, g.x - player.x);
+                let diff = Math.abs(flashlightAngle - angleToGhost);
+                if(diff > Math.PI) diff = Math.PI * 2 - diff;
+
+                const dist = Math.hypot(player.x - g.x, player.y - g.y);
+                
+                // If in flashlight beam, ghost retreats
+                if(diff < 0.4 && dist < 350 && battery > 0) {
+                    g.x -= Math.cos(angleToPlayer) * 5;
+                    g.y -= Math.sin(angleToPlayer) * 5;
+                    g.isVisible = true;
+                } else {
+                    g.isVisible = dist < 80; // Only visible if very close or in light
+                }
+
+                if(dist < 30) endGame(false);
+            });
+
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Render Walls
+            ctx.fillStyle = '#1a1a1a';
+            walls.forEach(w => ctx.fillRect(w.x, w.y, w.w, w.h));
+
+            // Render Keys (Only if near player or in light)
+            ctx.font = '24px Arial';
+            items.forEach(k => {
+                ctx.fillText('🔑', k.x - 12, k.y + 12);
+            });
+
+            // Render Ghosts
+            ghosts.forEach(g => {
+                if(g.isVisible) {
+                    ctx.font = '30px Arial';
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = 'red';
+                    ctx.fillText('👻', g.x - 15, g.y + 15);
+                    ctx.shadowBlur = 0;
+                }
+            });
+
+            // Player
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, 10, 0, Math.PI*2);
+            ctx.fill();
+
+            // Flashlight Effect (Darkness Mask)
+            ctx.save();
+            const grad = ctx.createRadialGradient(player.x, player.y, 20, player.x, player.y, 400);
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(1, 'rgba(0,0,0,0.98)');
+            
+            ctx.globalCompositeOperation = 'multiply'; // Darkness layer
+            
+            // Draw pure black everywhere
+            ctx.fillStyle = '#000';
+            // Then cut out the light beam
+            ctx.globalCompositeOperation = 'destination-out';
+            
+            const angle = Math.atan2(mouseY - player.y, mouseX - player.x);
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y);
+            ctx.arc(player.x, player.y, 500, angle - 0.4, angle + 0.4);
+            ctx.lineTo(player.x, player.y);
+            ctx.fill();
+
+            // Small circle around player
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, 80, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function endGame(won) {
+            gameActive = false;
+            if(won) {
+                document.getElementById('winScreen').classList.remove('hidden');
+            } else {
+                document.getElementById('jumpscare').classList.remove('hidden');
+                setTimeout(() => {
+                    document.getElementById('jumpscare').classList.add('hidden');
+                    document.getElementById('gameOverScreen').classList.remove('hidden');
+                }, 800);
+            }
+        }
+    </script>
+</body>
+</html>
